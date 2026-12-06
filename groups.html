@@ -1,2 +1,0 @@
-{% extends "base.html" %}{% block heading %}Inventory & Golongan Obat{% endblock %}{% block subtitle %}Ringkasan master obat berdasarkan kategori. Modul ROP ditampilkan sebagai ringkasan stok minimum untuk demonstrasi.{% endblock %}{% block content %}
-<section class="panel"><h3>Medicine Category</h3><div class="table-wrap"><table><thead><tr><th>Kategori</th><th>Jumlah obat</th></tr></thead><tbody>{% for name,count in groups %}<tr><td>{{name}}</td><td>{{count}}</td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}
