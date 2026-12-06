@@ -138,10 +138,15 @@ def dashboard():
         category[w.reason]=category.get(w.reason,0)+w.quantity
     risk_counts={"Low Risk":0,"Medium Risk":0,"High Risk":0,"Expired":0}
     for b in batches: risk_counts[risk_for(b)]+=1
+    tw={}
+    for w in WasteRecord.query.all(): tw[w.medicine.name]=tw.get(w.medicine.name,0)+w.quantity
+    top=sorted(tw.items(),key=lambda x:x[1],reverse=True)[:10]
     return render_template("dashboard.html",meds=meds,actual_units=actual_units,actual_value=actual_value,
         total_stock=total_stock,expiry_items=expiry_items,high_items=high_items,potential_units=potential_units,
         potential_value=potential_value,chart_months=chart_months,chart_values=chart_values,chart_units=chart_units,
-        category=category,risk_counts=risk_counts,estimated=actual_value+potential_value)
+        category=category,risk_counts=risk_counts,estimated=actual_value+potential_value,
+        top_labels=[t[0] for t in top],top_values=[t[1] for t in top],
+        util_labels=[m.name for m in meds],util_stock=[stock_for(m) for m in meds],util_min=[m.min_stock for m in meds])
 
 @app.route("/waste-identification")
 def waste_identification():
@@ -152,12 +157,20 @@ def waste_identification():
         total=stock_for(m)
         near=sum(b.quantity for b in m.batches if risk_for(b) in ("High Risk","Medium Risk","Expired"))
         rows.append({"medicine":m,"stock":total,"risk_stock":near,"status":"High Risk" if near>total*.5 else ("Monitor" if near else "Normal")})
-    return render_template("waste.html",rows=rows,q=q)
+    s=request.args.get("s","")
+    counts={k:sum(1 for r in rows if r["status"]==k) for k in ("High Risk","Monitor","Normal")}
+    total=len(rows)
+    if s: rows=[r for r in rows if r["status"]==s]
+    return render_template("waste.html",rows=rows,q=q,s=s,counts=counts,total=total)
 
 @app.route("/expiry-risk")
 def expiry_risk():
     batches=Batch.query.join(Medicine).order_by(Batch.expiry_date).all()
-    return render_template("expiry.html",batches=batches)
+    rc={"Low Risk":0,"Medium Risk":0,"High Risk":0,"Expired":0}; pot_units=0; pot_val=0
+    for b in batches:
+        r=risk_for(b); rc[r]+=1
+        if r in ("High Risk","Medium Risk"): pot_units+=b.quantity; pot_val+=b.quantity*b.medicine.price
+    return render_template("expiry.html",batches=batches,rc=rc,pot_units=pot_units,pot_val=pot_val)
 
 @app.route("/data-management")
 def data_management():
@@ -166,6 +179,17 @@ def data_management():
         batches=Batch.query.join(Medicine).order_by(Batch.expiry_date).all(),
         transactions=StockTransaction.query.order_by(StockTransaction.created_at.desc()).limit(100).all(),
         wastes=WasteRecord.query.order_by(WasteRecord.recorded_at.desc()).all())
+
+@app.route("/medicine/<int:mid>")
+def medicine_detail(mid):
+    m=Medicine.query.get_or_404(mid)
+    batches=sorted(m.batches,key=lambda b:b.expiry_date)
+    txs=StockTransaction.query.filter_by(medicine_id=mid).order_by(StockTransaction.created_at.desc()).limit(30).all()
+    wastes=WasteRecord.query.filter_by(medicine_id=mid).order_by(WasteRecord.recorded_at.desc()).all()
+    logs=AuditLog.query.filter(AuditLog.detail.like(f"%{m.name}%")).order_by(AuditLog.created_at.desc()).limit(20).all()
+    stock=stock_for(m)
+    status="Overstocked" if stock>m.min_stock*3 else ("Low Stock" if stock<m.min_stock else "Normal")
+    return render_template("detail.html",m=m,batches=batches,txs=txs,wastes=wastes,logs=logs,stock=stock,status=status)
 
 @app.route("/medicine/save",methods=["POST"])
 def save_medicine():
@@ -249,7 +273,12 @@ def reports():
     wastes=WasteRecord.query.order_by(WasteRecord.recorded_at.desc()).all()
     meds=Medicine.query.all()
     ranking=sorted([{"medicine":m,"stock":stock_for(m),"risk":sum(b.quantity for b in m.batches if risk_for(b) in ("High Risk","Medium Risk"))} for m in meds],key=lambda x:x["risk"],reverse=True)
-    return render_template("reports.html",wastes=wastes,ranking=ranking)
+    usage={}
+    for t in StockTransaction.query.filter_by(kind="Dispense FEFO").all(): usage[t.medicine_id]=usage.get(t.medicine_id,0)-t.quantity
+    lowest=sorted([{"medicine":m,"used":usage.get(m.id,0)} for m in meds],key=lambda x:x["used"])[:5]
+    actual=sum(w.value for w in wastes)
+    potential=sum(b.quantity*b.medicine.price for b in Batch.query.all() if risk_for(b) in ("High Risk","Medium Risk"))
+    return render_template("reports.html",wastes=wastes,ranking=ranking,lowest=lowest,actual=actual,potential=potential)
 
 @app.route("/audit")
 def audit():

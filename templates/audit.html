@@ -1,0 +1,2 @@
+{% extends "base.html" %}{% block heading %}Audit Log Mutasi{% endblock %}{% block subtitle %}Jejak aktivitas dan perubahan pada aplikasi PharmaTrace.{% endblock %}{% block content %}
+<section class="panel"><div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Aktivitas</th><th>Detail</th></tr></thead><tbody>{% for l in logs %}<tr><td>{{l.created_at.strftime('%d/%m/%Y %H:%M')}}</td><td>{{l.action}}</td><td>{{l.detail}}</td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}
